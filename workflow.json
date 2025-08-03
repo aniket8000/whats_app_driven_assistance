@@ -1,0 +1,132 @@
+{
+  "name": "WhatsApp Drive Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "list",
+        "returnAll": true,
+        "filters": {},
+        "options": {}
+      },
+      "id": "googleDriveListFiles",
+      "name": "List Google Drive Files",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [300, 200],
+      "credentials": {
+        "googleApi": {
+          "id": "1",
+          "name": "Google API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "webhookPath": "whatsapp",
+        "httpMethod": "POST",
+        "responseMode": "onReceived"
+      },
+      "id": "whatsappWebhook",
+      "name": "WhatsApp Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [100, 200]
+    },
+    {
+      "parameters": {
+        "functionCode": "const { parseCommand } = require('./scripts/utils');\nreturn [{ json: parseCommand($json.body.message) }];"
+      },
+      "id": "parseCommandFunction",
+      "name": "Parse Command",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [200, 200]
+    },
+    {
+      "parameters": {
+        "documentId": "={{$json.args[0]}}",
+        "binaryPropertyName": "data"
+      },
+      "id": "downloadDoc",
+      "name": "Download Document",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [400, 300],
+      "credentials": {
+        "googleApi": {
+          "id": "1",
+          "name": "Google API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "const fs = require('fs');\nconst path = './temp.txt';\nfs.writeFileSync(path, $binary.data.data, 'base64');\nconst text = fs.readFileSync(path, 'utf-8');\nreturn [{ json: { text } }];"
+      },
+      "id": "extractText",
+      "name": "Extract Text",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "prompt": "Summarize this text: {{$json.text}}",
+        "model": "gpt-4o",
+        "temperature": 0.7,
+        "maxTokens": 300
+      },
+      "id": "summarizeOpenAI",
+      "name": "Summarize via OpenAI",
+      "type": "n8n-nodes-base.openai",
+      "typeVersion": 1,
+      "position": [600, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "2",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "from": "={{$env.TWILIO_PHONE_NUMBER}}",
+        "to": "={{$env.RECIPIENT_PHONE_NUMBER}}",
+        "message": "Summary:\n{{$json.choices[0].message.content}}"
+      },
+      "id": "sendWhatsAppMessage",
+      "name": "Send WhatsApp Summary",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [700, 300],
+      "credentials": {
+        "twilioApi": {
+          "id": "3",
+          "name": "Twilio API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "whatsappWebhook": {
+      "main": [[{ "node": "Parse Command", "type": "main", "index": 0 }]]
+    },
+    "Parse Command": {
+      "main": [[{ "node": "List Google Drive Files", "type": "main", "index": 0 }]]
+    },
+    "List Google Drive Files": {
+      "main": [[{ "node": "Download Document", "type": "main", "index": 0 }]]
+    },
+    "Download Document": {
+      "main": [[{ "node": "Extract Text", "type": "main", "index": 0 }]]
+    },
+    "Extract Text": {
+      "main": [[{ "node": "Summarize via OpenAI", "type": "main", "index": 0 }]]
+    },
+    "Summarize via OpenAI": {
+      "main": [[{ "node": "Send WhatsApp Summary", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false
+}
